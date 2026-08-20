@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contagem Cíclica — Estoque × Curva ABC</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --ink:#1b2430;
+    --paper:#eef1f4;
+    --panel:#ffffff;
+    --line:#d7dde3;
+    --slate:#5a6a7a;
+    --accent:#0f5c4f;
+    --accent-soft:#e3f0ec;
+    --a-color:#8a1f11;
+    --a-soft:#fbe6e2;
+    --b-color:#8a5a00;
+    --b-soft:#fbf0dc;
+    --c-color:#1c5a8a;
+    --c-soft:#e2eef8;
+    --d-color:#5a6a7a;
+    --d-soft:#e8ebee;
+    --mono: 'IBM Plex Mono', 'SFMono-Regular', Consolas, monospace;
+    --sans: 'IBM Plex Sans', -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
+
+  *{box-sizing:border-box;}
+  body{
+    margin:0; font-family:var(--sans); background:var(--paper); color:var(--ink);
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px; margin:0 auto; padding:28px 20px 80px;}
+
+  header.top{
+    display:flex; align-items:flex-start; justify-content:space-between; gap:20px;
+    border-bottom:3px solid var(--ink); padding-bottom:16px; margin-bottom:28px;
+  }
+  .brandmark{
+    display:flex; align-items:center; gap:12px;
+  }
+  .tag-swatch{
+    width:34px;height:34px;border-radius:4px;background:var(--ink);
+    color:#fff; font-family:var(--mono); font-weight:700; font-size:13px;
+    display:flex;align-items:center;justify-content:center; flex-shrink:0;
+  }
+  h1{font-size:20px; margin:0; letter-spacing:-0.01em;}
+  .sub{color:var(--slate); font-size:13px; margin-top:3px;}
+  .meta-pill{
+    font-family:var(--mono); font-size:11px; color:var(--slate);
+    border:1px solid var(--line); border-radius:20px; padding:5px 12px;
+    white-space:nowrap;
+  }
+
+  /* Upload section */
+  .upload-row{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:20px;}
+  @media (max-width:720px){.upload-row{grid-template-columns:1fr;}}
+
+  .dropzone{
+    background:var(--panel); border:2px dashed var(--line); border-radius:8px;
+    padding:22px; text-align:left; cursor:pointer; transition:.15s border-color, .15s background;
+    position:relative;
+  }
+  .dropzone:hover{border-color:var(--accent);}
+  .dropzone.dragover{border-color:var(--accent); background:var(--accent-soft);}
+  .dropzone.loaded{border-style:solid; border-color:var(--accent);}
+  .dz-label{
+    font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:.08em;
+    color:var(--slate); display:block; margin-bottom:8px;
+  }
+  .dz-title{font-weight:600; font-size:15px; margin-bottom:4px;}
+  .dz-status{font-size:13px; color:var(--slate);}
+  .dz-status.ok{color:var(--accent); font-weight:500;}
+  .dz-count{font-family:var(--mono); font-size:12px; color:var(--slate); margin-top:6px;}
+  .dropzone input[type=file]{position:absolute; inset:0; opacity:0; cursor:pointer;}
+
+  .actions-row{display:flex; gap:10px; align-items:center; margin-bottom:8px; flex-wrap:wrap;}
+  button{
+    font-family:var(--sans); font-weight:600; font-size:13.5px; border-radius:6px;
+    border:1px solid var(--ink); background:var(--ink); color:#fff; padding:10px 18px;
+    cursor:pointer; transition:.15s opacity;
+  }
+  button.secondary{background:transparent; color:var(--ink);}
+  button.ghost{background:transparent; color:var(--slate); border-color:var(--line);}
+  button:disabled{opacity:.35; cursor:not-allowed;}
+  button:not(:disabled):hover{opacity:.85;}
+
+  #errorBox{
+    display:none; background:var(--a-soft); border:1px solid var(--a-color); color:var(--a-color);
+    padding:12px 14px; border-radius:6px; font-size:13.5px; margin-bottom:16px;
+  }
+
+  /* Summary cards */
+  .summary{display:none; grid-template-columns:repeat(5,1fr); gap:10px; margin:26px 0;}
+  @media (max-width:900px){.summary{grid-template-columns:repeat(2,1fr);}}
+  .card{
+    background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px 16px;
+    border-top:4px solid var(--ink);
+  }
+  .card.total{border-top-color:var(--ink);}
+  .card.a{border-top-color:var(--a-color);}
+  .card.b{border-top-color:var(--b-color);}
+  .card.c{border-top-color:var(--c-color);}
+  .card.d{border-top-color:var(--d-color);}
+  .card .num{font-family:var(--mono); font-size:26px; font-weight:600; line-height:1;}
+  .card .lbl{font-size:12px; color:var(--slate); margin-top:4px;}
+
+  /* toolbar */
+  .toolbar{
+    display:none; align-items:center; gap:10px; margin:18px 0 12px; flex-wrap:wrap;
+    justify-content:space-between;
+  }
+  .toolbar-left{display:flex; gap:8px; flex-wrap:wrap; align-items:center;}
+  .chip{
+    font-family:var(--mono); font-size:12px; padding:6px 12px; border-radius:20px;
+    border:1px solid var(--line); background:var(--panel); cursor:pointer; color:var(--slate);
+    user-select:none;
+  }
+  .chip.active{background:var(--ink); color:#fff; border-color:var(--ink);}
+  #searchInput{
+    font-family:var(--sans); font-size:13.5px; padding:8px 12px; border:1px solid var(--line);
+    border-radius:6px; min-width:220px; background:var(--panel);
+  }
+
+  /* table */
+  #tableWrap{display:none; background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden;}
+  table{width:100%; border-collapse:collapse; font-size:13px;}
+  thead th{
+    text-align:left; font-family:var(--mono); font-size:10.5px; text-transform:uppercase;
+    letter-spacing:.06em; color:var(--slate); background:#f6f7f9; padding:10px 12px;
+    border-bottom:1px solid var(--line); white-space:nowrap;
+  }
+  tbody td{padding:9px 12px; border-bottom:1px solid #eef0f2; vertical-align:top;}
+  tbody tr:hover{background:#fafbfc;}
+  .rank{font-family:var(--mono); color:var(--slate); font-size:12px;}
+  .sku{font-family:var(--mono); font-size:12px; font-weight:500;}
+  .desc{max-width:340px;}
+  .badge{
+    display:inline-block; font-family:var(--mono); font-weight:700; font-size:11px;
+    padding:2px 8px; border-radius:4px; letter-spacing:.02em;
+  }
+  .badge.A{background:var(--a-soft); color:var(--a-color);}
+  .badge.B{background:var(--b-soft); color:var(--b-color);}
+  .badge.C{background:var(--c-soft); color:var(--c-color);}
+  .badge.D{background:var(--d-soft); color:var(--d-color);}
+  .sit{font-size:11.5px; padding:2px 8px; border-radius:4px; font-weight:500; white-space:nowrap;}
+  .sit.negativo{background:var(--a-soft); color:var(--a-color);}
+  .sit.zero{background:var(--b-soft); color:var(--b-color);}
+  .sit.um{background:var(--c-soft); color:var(--c-color);}
+  .qty{font-family:var(--mono); text-align:right;}
+  .num-cell{font-family:var(--mono); text-align:right; white-space:nowrap;}
+  #emptyState{padding:40px; text-align:center; color:var(--slate); display:none;}
+
+  footer{margin-top:30px; font-size:12px; color:var(--slate); text-align:center;}
+
+  @media print{
+    .dropzone, .toolbar, .actions-row, header .meta-pill, #printOnly-hide{display:none !important;}
+    body{background:#fff;}
+    .card{border:1px solid #ccc;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="brandmark">
+      <div class="tag-swatch">01</div>
+      <div>
+        <h1>Contagem Cíclica</h1>
+        <div class="sub">Cruzamento Estoque × Curva ABC — priorização de itens para conferência física</div>
+      </div>
+    </div>
+    <div class="meta-pill" id="printOnly-hide">processamento local · nenhum dado é enviado a servidores</div>
+  </header>
+
+  <div class="upload-row">
+    <label class="dropzone" id="dz-estoque">
+      <span class="dz-label">Arquivo 1</span>
+      <span class="dz-title">Planilha de Estoque</span>
+      <span class="dz-status" id="status-estoque">Clique ou arraste o arquivo (.xlsx, .xls, .csv)</span>
+      <span class="dz-count" id="count-estoque"></span>
+      <input type="file" id="file-estoque" accept=".xlsx,.xls,.csv">
+    </label>
+    <label class="dropzone" id="dz-abc">
+      <span class="dz-label">Arquivo 2</span>
+      <span class="dz-title">Curva ABC</span>
+      <span class="dz-status" id="status-abc">Clique ou arraste o arquivo (.xlsx, .xls, .csv)</span>
+      <span class="dz-count" id="count-abc"></span>
+      <input type="file" id="file-abc" accept=".xlsx,.xls,.csv">
+    </label>
+  </div>
+
+  <div class="actions-row">
+    <button id="btnProcess" disabled>Gerar relatório de contagem</button>
+    <button class="ghost" id="btnReset">Limpar</button>
+  </div>
+
+  <div id="errorBox"></div>
+
+  <div class="summary" id="summary"></div>
+
+  <div class="toolbar" id="toolbar">
+    <div class="toolbar-left" id="chipRow"></div>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <input type="text" id="searchInput" placeholder="Buscar SKU ou descrição…">
+      <button class="secondary" id="btnExport">Exportar .xlsx</button>
+      <button class="ghost" id="btnPrint">Imprimir</button>
+    </div>
+  </div>
+
+  <div id="tableWrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>ABC</th>
+          <th>SKU</th>
+          <th>Descrição</th>
+          <th>Situação</th>
+          <th>Est. Disp.</th>
+          <th>Est. Físico</th>
+          <th>Qtd. Vendida</th>
+          <th>Localização</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+    <div id="emptyState">Nenhum item encontrado com os filtros atuais.</div>
+  </div>
+
+  <footer>
+    Critério de contagem: Estoque disponível igual a 0, negativo, ou igual a 1 unidade · Prioridade: Classificação ABC → Situação → Volume de vendas
+  </footer>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
